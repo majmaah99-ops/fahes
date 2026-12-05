@@ -21,6 +21,16 @@ jobs:
         run: python -m pip install -r requirements-streamlit.txt
       - name: Validate Python syntax
         run: python -m compileall -q app.py web_ui.py streamlit_app.py triage.py eye_quality.py triage_export.py eye_quality_pillow.py fusion.py fhir_export.py
+      - name: Validate browser JavaScript syntax
+        run: |
+          python - <<'PY'
+          from web_ui import PAGE
+          from pathlib import Path
+          start = PAGE.index("<script>") + len("<script>")
+          end = PAGE.index("</script>", start)
+          Path("/tmp/fahes-browser.js").write_text(PAGE[start:end], encoding="utf-8")
+          PY
+          node --check /tmp/fahes-browser.js
       - name: Check Python unit and web app smoke tests
         run: python -m unittest discover -s tests -v
 
