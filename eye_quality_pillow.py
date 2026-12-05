@@ -48,8 +48,18 @@ def assess_photo_quality_image(photo: Image.Image, image_type: str) -> dict:
         # Edge variance is an exposure-independent-ish proxy for detail.
         # An exact-shape score is NOT guaranteed across photo devices.
         edges = list(region.filter(ImageFilter.FIND_EDGES).getdata())
-        edge_mean = sum(edges[i] for i in valid) / len(valid)
-        sharpness = sum((edges[i] - edge_mean) ** 2 for i in valid) / len(valid)
+        # FIND_EDGES adds synthetic high-value pixels at region boundaries.
+        # Exclude a 2-pixel border so a flat photo cannot pass from them.
+        rw, rh = region.size
+        inner = [
+            i for i in valid
+            if 2 <= i % rw < rw - 2 and 2 <= i // rw < rh - 2
+        ]
+        if inner:
+            edge_mean = sum(edges[i] for i in inner) / len(inner)
+            sharpness = sum((edges[i] - edge_mean) ** 2 for i in inner) / len(inner)
+        else:
+            sharpness = 0.0
     else:
         brightness, highlight, sharpness = 0.0, 0.0, 0.0
 
