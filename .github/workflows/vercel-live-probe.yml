@@ -23,6 +23,11 @@ jobs:
               "https://fahes-git-fix-vercel-fastapi-entrypoint-majmaah99-8447.vercel.app/api/health",
               "https://fahes-gz3c-git-fix-vercel-fastapi-entrypoint-majmaah99-8447.vercel.app/",
               "https://fahes-gz3c-git-fix-vercel-fastapi-entrypoint-majmaah99-8447.vercel.app/api/health",
+              # Candidate production aliases (probe only; not assumed to be project's assigned domains):
+              "https://fahes.vercel.app/",
+              "https://fahes.vercel.app/api/health",
+              "https://fahes-gz3c.vercel.app/",
+              "https://fahes-gz3c.vercel.app/api/health",
           ]
           for url in urls:
               print("PROBING:", url, flush=True)
