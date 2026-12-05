@@ -76,9 +76,14 @@ def run_research_grader(
             "User-Agent": "FAHES-synthetic-fundus-research/1.0",
         },
     )
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            # Never forward even synthetic test images to a redirected host.
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect())
     try:
-        # Do not follow arbitrary redirects with the user's uploaded image.
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as response:
+        with opener.open(req, timeout=timeout_seconds) as response:
             if response.geturl() != PROVIDER_URL or response.status != 200:
                 raise ResearchInferenceError("لم يستجب الخادم البحثي بطريقة متوقعة.")
             raw = response.read(32 * 1024 + 1)
