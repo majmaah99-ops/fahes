@@ -82,6 +82,16 @@ PAGE = r'''<!doctype html>
   .separation strong{color:#135269}
   .separation p{margin:4px 0 0}
   .quality-stats{padding:0;margin:7px 0 0;list-style:none;font-variant-numeric:tabular-nums}
+  .research-panel{margin:20px 0;padding:24px}
+  .research-explain{border:1px solid #bad7e1;background:#f1f9fc;border-radius:12px;padding:12px 15px;font-size:14px;margin:14px 0}
+  .research-label{display:flex;gap:9px;align-items:flex-start;margin:12px 0;padding:10px;border-radius:11px;background:#f8fbfc;border:1px solid #dae7ec;font-size:13px}
+  .research-label input{margin-top:6px;accent-color:#127c9c}
+  .research-run{border:0;border-radius:12px;padding:12px 20px;background:#0c5877;color:white;font-weight:800;min-height:48px}
+  .research-run:disabled{opacity:.5;cursor:not-allowed}
+  .research-output{border:1px solid #e1d2a0;background:#fff9e9;border-radius:13px;margin-top:17px;padding:16px}
+  .research-output h3{font-size:18px;margin:0 0 8px}
+  .research-output p{margin:5px 0;font-size:14px}
+  .research-error{color:#9c3034;background:#fff0f0;border:1px solid #efb3b3;padding:12px;border-radius:11px;font-size:14px;margin-top:10px}
   .quality-stats li{margin:5px 0}
   details.faq{border:1px solid #d4e5eb;border-radius:12px;padding:10px 14px;margin:16px 0;background:#f9fcfd}
   details.faq summary{cursor:pointer;font-weight:800}
@@ -167,10 +177,30 @@ PAGE = r'''<!doctype html>
   <p id="feedback" class="feedback hidden" role="alert" aria-live="polite"></p>
  </section>
  </div>
+ <section class="card research-panel" id="research-panel" aria-labelledby="research-title">
+  <h2 id="research-title">٣ — تحليل بحثي لمؤشرات اعتلال الشبكية السكري (صور اختبار فقط)</h2>
+  <p class="subtitle">مسار منفصل عن فرز الأعراض، يستخدم نموذجًا بحثيًا حقيقيًا مدربًا على صور قاع العين، لكنه غير معتمد للكشف الطبي أو تشخيص السكري.</p>
+  <div class="research-explain">
+   <strong>المدخل الصحيح:</strong> اختر «قاع العين» في القسم الأول وارفع صورة شبكية تجريبية بصيغة JPG أو PNG. تصوير ظاهر العين بكاميرا الهاتف العادية غير كافٍ. يتطلب تصوير الشبكية ملحقًا بصريًا أو كاميرا قاع عين.
+  </div>
+  <p class="hint">المصدر: نموذج APTOS البحثي المفتوح من Senanur Çetin. أظهر في أحد الاختبارات الخارجية حساسية 32.8% فقط للحالات التي تستدعي الإحالة؛ قد يفوّت حالات مرضية، ولذلك لا يجوز استخدامه لطمأنة المرضى أو لاتخاذ قرار صحي.
+  <a href="https://huggingface.co/senanurcetin/aptos-retinopathy-grader" target="_blank" rel="noopener noreferrer">بطاقة النموذج والأداء</a></p>
+  <label class="research-label"><input type="checkbox" id="research-synthetic">أؤكد أن الصورة المرفوعة صورة اختبار اصطناعية أو غير شخصية، وليست صورة مريض أو صورة طبية تُستخدم في اتخاذ قرار علاجي.</label>
+  <label class="research-label"><input type="checkbox" id="research-transfer">أوافق على إرسال صورة الاختبار فقط إلى خدمة نموذج بحثي خارجية، وأدرك أن لها سياسة معالجة مستقلة وأنها قد لا تكون متاحة دائمًا.</label>
+  <button class="research-run" id="research-run" type="button">تجربة نموذج الشبكية البحثي</button>
+  <p class="hint">لا تُرسل الصور إلى المزود البحثي عند استخدام زر «إجراء الفرز الأولي». يحدث الإرسال فقط بعد اختيار الموافقتين والضغط على زر التجربة البحثية.</p>
+  <div id="research-feedback" class="hidden research-error" role="alert" aria-live="polite"></div>
+  <div id="research-result" class="research-output hidden" aria-live="polite">
+   <h3>تصنيف الصورة البحثي — غير معتمد طبيًا</h3>
+   <p id="research-grade"></p>
+   <p id="research-warning"></p>
+   <p id="research-privacy"></p>
+  </div>
+ </section>
  <section class="result hidden" id="result" aria-live="polite">
  <div class="card">
   <div class="result-header">
-   <h2><span class="step">٣</span> نتيجة الفرز الأولي</h2>
+   <h2><span class="step">٤</span> نتيجة فرز الأعراض</h2>
    <div class="actions">
     <button class="btn dark" type="button" id="print">طباعة / حفظ PDF</button>
     <button class="btn" type="button" id="download-md">تنزيل التقرير</button>
@@ -179,7 +209,7 @@ PAGE = r'''<!doctype html>
   </div>
   <div class="separation">
    <strong>مهم: هذه النتيجة من استبيان الأعراض، وليست من تحليل أمراض العين في الصورة.</strong>
-   <p>قد تظهر أولوية التوجيه نفسها لصور عيون مختلفة عند تقديم إجابات متطابقة. لا يوجد في هذه النسخة نموذج يقرر «سليم» أو «غير سليم».</p>
+   <p>قد تظهر أولوية التوجيه نفسها لصور عيون مختلفة عند تقديم إجابات متطابقة. التحليل البحثي للشبكية — إن طُلب صراحة — منفصل عن هذا القرار، ولا يثبت أن العين «سليمة» أو «مريضة».</p>
   </div>
   <div id="risk" class="risk"><h3 id="risk-title"></h3><p id="risk-action"></p></div>
   <div class="detail-grid">
@@ -208,6 +238,10 @@ function stopCamera(){
 function invalidateResult(){
  last=null;
  $("result").classList.add("hidden");
+ $("research-result").classList.add("hidden");
+ $("research-feedback").classList.add("hidden");
+ $("research-synthetic").checked=false;
+ $("research-transfer").checked=false;
 }
 function showPreview(file){
  invalidateResult();
@@ -313,6 +347,40 @@ $("submit").addEventListener("click",async()=>{
   $("result").scrollIntoView({behavior:"smooth",block:"start"});
  }catch(e){feedback(e.message||"تعذّر الاتصال بالخدمة؛ أعد المحاولة.");}
  finally{$("submit").disabled=false;$("progress").classList.add("hidden");}
+});
+$("research-run").addEventListener("click",async()=>{
+ const feedbackBox=$("research-feedback"),resultBox=$("research-result"),btn=$("research-run");
+ feedbackBox.classList.add("hidden");resultBox.classList.add("hidden");
+ const imageType=document.querySelector('input[name="image_type"]:checked').value;
+ if(imageType!=="fundus"){feedbackBox.textContent="اختر نوع الصورة «قاع العين» أولًا. لا تُحلّل كاميرا الجوال العادية الشبكية.";feedbackBox.classList.remove("hidden");return;}
+ if(!currentFile){feedbackBox.textContent="أرفق صورة اختبار لقاع العين في القسم الأول.";feedbackBox.classList.remove("hidden");return;}
+ if(!$("research-synthetic").checked || !$("research-transfer").checked){
+  feedbackBox.textContent="لا بد من تأكيد نوع الصورة التجريبية والموافقة الصريحة على إرسالها إلى المزود البحثي.";
+  feedbackBox.classList.remove("hidden");return;
+ }
+ btn.disabled=true;btn.textContent="جارٍ الاتصال بالنموذج البحثي…";
+ try{
+  const optimized=await prepareForUpload(currentFile);
+  if(!["image/png","image/jpeg"].includes(optimized.type)){throw Error("اختر صورة JPG أو PNG للنموذج البحثي.");}
+  if(optimized.size>3*1024*1024){throw Error("يجب أن تكون صورة الاختبار أقل من 3 ميجابايت.");}
+  const body=new FormData();
+  body.append("image_type","fundus");
+  body.append("synthetic_test_only","true");
+  body.append("external_transfer_consent","true");
+  body.append("file",optimized,optimized.name);
+  const response=await fetch("/api/research/fundus",{method:"POST",body,headers:{"Accept":"application/json"}});
+  let data;
+  try{data=await response.json();}catch(e){throw Error("تعذّرت قراءة استجابة النموذج البحثي.");}
+  if(!response.ok){throw Error(typeof data.detail==="string"?data.detail:"النموذج البحثي الخارجي غير متاح. لم يتم إنتاج نتيجة.");}
+  const model=data.research_model;
+  $("research-grade").textContent=model.research_grade_label+" (درجة بحثية "+model.research_grade+" من 4).";
+  $("research-warning").textContent=model.warn;
+  $("research-privacy").textContent=model.privacy;
+  resultBox.classList.remove("hidden");
+ }catch(error){
+  feedbackBox.textContent=error.message||"تعذر الاتصال بالنموذج البحثي؛ لم يتم إنشاء تصنيف.";
+  feedbackBox.classList.remove("hidden");
+ }finally{btn.disabled=false;btn.textContent="تجربة نموذج الشبكية البحثي";}
 });
 function render(data){
  const t=data.triage,q=data.quality;
