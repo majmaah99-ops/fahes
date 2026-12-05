@@ -1,0 +1,272 @@
+name: FAHES public production end-to-end smoke test
+on:
+  push:
+    branches: [diagnostics/vercel-live-probe-2026]
+
+jobs:
+  public-live-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Test production UI health and synthetic urgent triage
+        env:
+          BASE_URL: https://fahes-liart.vercel.app
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.error, urllib.parse, urllib.request
+          base=os.environ["BASE_URL"]
+          def do(path, data=None):
+              headers={"Accept":"application/json, text/html", "User-Agent":"FAHES-CI-health-check/1.0"}
+              if data is not None:
+                  headers["Content-Type"]="application/x-www-form-urlencoded"
+              req=urllib.request.Request(base+path, data=data, headers=headers, method="POST" if data is not None else "GET")
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as res:
+                      body=res.read(80000).decode("utf-8",errors="replace")
+                      return res.status, body
+              except urllib.error.HTTPError as e:
+                  return e.code,e.read(1600).decode("utf-8",errors="replace")
+          last_error=None
+          for attempt in range(1,9):
+              try:
+                  status,body=do("/api/health")
+                  print(f"HEALTH attempt={attempt} status={status} body={body[:220]}",flush=True)
+                  assert status == 200, "Health must return HTTP 200"
+                  assert json.loads(body).get("status")=="ok", "Health JSON status must equal ok"
+                  break
+              except Exception as e:
+                  last_error=e
+                  if attempt==8:raise
+                  time.sleep(4)
+          status,html=do("/")
+          print(f"ROOT status={status} html_contains_fahes={'فاحص' in html}",flush=True)
+          assert status==200 and 'فاحص' in html,"Arabic frontend must load"
+          assert "قد تظهر أولوية التوجيه نفسها لصور عيون مختلفة" in html, "New image/triage explanation must be deployed"
+          print("UI_EXPLANATION verified in production",flush=True)
+          status,body=do("/api/screen",urllib.parse.urlencode({"image_type":"external","symptoms":'["sudden_loss"]',"has_diabetes":"false","age":"42"}).encode())
+          print(f"TRIAGE status={status} body_prefix={body[:350]}",flush=True)
+          assert status==200, "Synthetic symptom-only triage must return HTTP 200"
+          result=json.loads(body)
+          assert result["triage"]["priority"]=="urgent","Urgent symptom priority must be preserved"
+          assert result["quality"] is None,"No photo was provided"
+          assert result["triage"]["disease_probability"] is None,"No disease probability may be invented"
+          assert result["analysis_basis"]["triage_from"]=="self_reported_symptoms_and_history"
+          assert result["analysis_basis"]["medical_vision_model_used"] is False
+          print("ANALYSIS_BASIS verified in production",flush=True)
+          print("SUCCESS: live production UI + health + synthetic triage verified",flush=True)
+          PY
+      - name: Upload synthetic PNG and verify Pillow quality pipeline
+        env:
+          BASE_URL: https://fahes-liart.vercel.app
+        run: |
+          python3 - <<'PY'
+          import json, os, struct, urllib.error, urllib.request, zlib
+          def chunk(tag, payload):
+              return (struct.pack(">I",len(payload)) + tag + payload +
+                      struct.pack(">I", zlib.crc32(tag+payload)&0xffffffff))
+          w=h=400
+          raw=b"".join(
+              b"\x00"+b"".join(
+                  bytes((175,175,175)) if ((x//12+y//12)%2) else bytes((75,75,75))
+                  for x in range(w))
+              for y in range(h))
+          png=(b"\x89PNG\r\n\x1a\n"
+               +chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))
+               +chunk(b"IDAT",zlib.compress(raw))
+               +chunk(b"IEND",b""))
+          boundary="FAHESCIQUALITYBOUNDARY"
+          def field(name,value):
+              return (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").encode()
+          body=(field("image_type","external")+field("symptoms","[]")
+                +field("has_diabetes","false")
+                +f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"synthetic.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                +png+b"\r\n"+f"--{boundary}--\r\n".encode())
+          request=urllib.request.Request(
+              os.environ["BASE_URL"]+"/api/screen",data=body,
+              headers={"Content-Type":"multipart/form-data; boundary="+boundary,
+                       "Accept":"application/json","User-Agent":"FAHES-CI-upload/1.0"},method="POST")
+          try:
+              with urllib.request.urlopen(request,timeout=25) as resp:
+                  status=resp.status
+                  data=json.load(resp)
+          except urllib.error.HTTPError as exc:
+              print("UPLOAD_ERROR",exc.code,exc.read(1500).decode("utf-8",errors="replace"))
+              raise
+          quality=data.get("quality") or {}
+          print("UPLOAD",json.dumps({"http_status":status,"quality_rule":quality.get("quality_rule"),
+              "ok":quality.get("ok"),"image_dimensions":[quality.get("source_width"),quality.get("source_height")],
+              "triage_priority":data.get("triage",{}).get("priority")},ensure_ascii=False))
+          assert status==200
+          assert quality["quality_rule"]=="experimental_pillow_v2"
+          assert quality["anatomy_verified"] is False
+          assert quality["source_width"]==w and quality["source_height"]==h
+          assert data["triage"]["medical_diagnosis"] is None
+          assert data["analysis_basis"]["image_assessment"]=="technical_quality_only"
+          assert data["analysis_basis"]["disease_classification_available"] is False
+          print("SUCCESS: production synthetic image upload + quality processing verified")
+          PY
+
+      - name: Check external benchmark availability without uploading any image
+        run: |
+          python3 - <<'PY'
+          import json, urllib.error, urllib.request
+          url="https://aptos-2019-diabetic-retinopathy.onrender.com/health"
+          req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"FAHES-research-availability/1.0"})
+          try:
+              with urllib.request.urlopen(req,timeout=50) as res:
+                  body=res.read(600).decode("utf-8",errors="replace")
+                  print("RESEARCH_PROVIDER_HEALTH",json.dumps({
+                      "status":res.status,"body_prefix":body[:300]},ensure_ascii=False),flush=True)
+          except Exception as e:
+              print("RESEARCH_PROVIDER_UNAVAILABLE",type(e).__name__,str(e)[:180],flush=True)
+          PY
+
+      - name: Probe public model with a synthetic circle pattern only
+        run: |
+          python3 - <<'PY'
+          import json, math, struct, time, urllib.error, urllib.request, zlib
+          def chunk(k,v): return struct.pack(">I",len(v))+k+v+struct.pack(">I",zlib.crc32(k+v)&0xffffffff)
+          w=h=400
+          lines=[]
+          for y in range(h):
+              row=bytearray([0])
+              for x in range(w):
+                  dist=math.hypot(x-200,y-200)
+                  if dist<178:
+                      disc=max(0,1-math.hypot(x-275,y-193)/36)
+                      r=int(170+65*disc-0.12*dist)
+                      g=int(83+60*disc-0.06*dist)
+                      b=int(38+40*disc-0.03*dist)
+                      if y%23==0 and 100<x<300: r=min(255,r+12)
+                      row.extend([max(0,min(r,255)),max(0,min(g,255)),max(0,min(b,255))])
+                  else:row.extend([0,0,0])
+              lines.append(bytes(row))
+          payload=(b"\x89PNG\r\n\x1a\n"+
+              chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+
+              chunk(b"IDAT",zlib.compress(b"".join(lines)))+chunk(b"IEND",b""))
+          boundary="FAHES_RESEARCH_TEST_ONLY"
+          body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"artificial.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                +payload+f"\r\n--{boundary}--\r\n".encode())
+          req=urllib.request.Request(
+              "https://aptos-2019-diabetic-retinopathy.onrender.com/predict",
+              data=body,headers={"Content-Type":"multipart/form-data; boundary="+boundary,"Accept":"application/json","User-Agent":"FAHES-research-test-only/1.0"},method="POST")
+          started=time.monotonic()
+          try:
+              with urllib.request.urlopen(req,timeout=55) as res:
+                  data=json.loads(res.read(16000))
+                  print("RESEARCH_PREDICT",json.dumps({"status":res.status,"latency_seconds":round(time.monotonic()-started,2),
+                    "grade_type":type(data.get("grade")).__name__,"referable_type":type(data.get("referable")).__name__,
+                    "has_disclaimer":bool(data.get("disclaimer"))},ensure_ascii=False),flush=True)
+          except urllib.error.HTTPError as e:
+              print("RESEARCH_PREDICT_ERROR",e.code,e.read(450).decode("utf-8",errors="replace"),flush=True)
+          except Exception as e:
+              print("RESEARCH_PREDICT_UNAVAILABLE",type(e).__name__,str(e)[:220],flush=True)
+          PY
+
+      - name: Exercise live research route with synthetic input and explicit consent
+        run: |
+          python3 - <<'PY'
+          import json, math, struct, urllib.error, urllib.request, zlib
+          base="https://fahes-liart.vercel.app"
+          with urllib.request.urlopen(base+"/api/research/model-info",timeout=20) as r:
+              info=json.load(r)
+              print("FAHES_RESEARCH_INFO",json.dumps({"status":r.status,"model":info.get("model"),"clinical":info.get("not_approved_for_clinical_screening")}))
+              assert r.status==200 and info["not_approved_for_clinical_screening"] is True
+          def ck(tag,payload):
+              return struct.pack(">I",len(payload))+tag+payload+struct.pack(">I",zlib.crc32(tag+payload)&0xffffffff)
+          w=h=400
+          scan=[]
+          for y in range(h):
+              row=bytearray([0])
+              for x in range(w):
+                  d=math.hypot(x-200,y-200)
+                  if d<178:
+                      disc=max(0.0,1-math.hypot(x-275,y-193)/36)
+                      row.extend([int(max(0,min(255,170+65*disc-0.12*d))),int(max(0,min(255,83+60*disc-0.06*d))),int(max(0,min(255,38+40*disc-0.03*d)))])
+                  else:row.extend([0,0,0])
+              scan.append(bytes(row))
+          png=b"\x89PNG\r\n\x1a\n"+ck(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+ck(b"IDAT",zlib.compress(b"".join(scan)))+ck(b"IEND",b"")
+          boundary="FAHES_RESEARCH_INTEGRATION_TEST"
+          def field(n,v):
+              return f"--{boundary}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n".encode()
+          def post(consent):
+              body=(field("image_type","fundus")+field("synthetic_test_only","true")
+                  +field("external_transfer_consent","true" if consent else "false")
+                  +f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"artificial.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                  +png+f"\r\n--{boundary}--\r\n".encode())
+              req=urllib.request.Request(base+"/api/research/fundus",data=body,method="POST",headers={"Content-Type":"multipart/form-data; boundary="+boundary,"Accept":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=65) as resp: return resp.status,json.load(resp)
+              except urllib.error.HTTPError as exc:
+                  return exc.code,json.loads(exc.read(2000))
+          denied,data=post(False)
+          print("FAHES_RESEARCH_NO_CONSENT",denied)
+          assert denied==403
+          code,data=post(True)
+          print("FAHES_RESEARCH_CONSENT",code,json.dumps({
+              "grade":data.get("research_model",{}).get("research_grade"),
+              "quality_ok":data.get("technical_image_quality",{}).get("ok"),
+              "error":str(data.get("detail",""))[:220]},ensure_ascii=False))
+          assert code==200, "Experimental model route must actually run"
+          assert data["research_model"]["research_grade"] in (0,1,2,3,4)
+          assert data["research_model"]["clinical_diagnosis"] is None
+          assert data["technical_image_quality"]["anatomy_verified"] is False
+          print("SUCCESS: research model on synthetic test image and consent gate")
+          PY
+
+      - name: Probe new local visual region explorer on synthetic fundus image
+        run: |
+          python3 - <<'PY'
+          import json, math, struct, urllib.error, urllib.request, zlib
+          base="https://fahes-liart.vercel.app"
+          boundary="FAHES_SYNTHETIC_VISUAL_TEST"
+          def chunk(name,b):
+              return struct.pack(">I",len(b))+name+b+struct.pack(">I",zlib.crc32(name+b)&0xffffffff)
+          def enc(n,v):
+              return f"--{boundary}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n".encode()
+          rows=[]
+          for y in range(400):
+              row=bytearray([0])
+              for x in range(400):
+                  bright=(155,88,43) if ((x//12+y//12)%2) else (177,108,54)
+                  rgb=bright
+                  if any((x-cx)**2+(y-cy)**2<=36 for cx,cy in [(116,126),(174,223),(265,157)]):
+                      rgb=(76,24,21)
+                  if any((x-cx)**2+(y-cy)**2<=49 for cx,cy in [(155,290),(275,277)]):
+                      rgb=(241,214,88)
+                  row.extend(rgb)
+              rows.append(bytes(row))
+          png=(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",400,400,8,2,0,0,0))
+              +chunk(b"IDAT",zlib.compress(b"".join(rows)))+chunk(b"IEND",b""))
+          def upload(ack):
+              body=(enc("image_type","fundus")+enc("research_acknowledgement",str(ack).lower())
+                  +f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"synthetic.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                  +png+f"\r\n--{boundary}--\r\n".encode())
+              req=urllib.request.Request(base+"/api/research/visual-candidates",data=body,method="POST",
+                  headers={"Accept":"application/json","Content-Type":"multipart/form-data; boundary="+boundary})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as exc:
+                  return exc.code,json.load(exc)
+          with urllib.request.urlopen(base+"/",timeout=20) as res:
+              html=res.read(110000).decode("utf-8",errors="replace")
+          assert 'id="visual-run"' in html,"New UI not deployed"
+          denied,_=upload(False)
+          assert denied==403, f"Consent gate status: {denied}"
+          accepted,data=upload(True)
+          assert accepted==200, f"Visual route failed: {accepted} {str(data)[:220]}"
+          report=data["visual_analysis"]
+          assert report["model_weights_used"] is False
+          assert report["clinical_diagnosis"] is None
+          assert data["trained_lesion_model_available"] is False
+          assert data["annotated_preview"].startswith("data:image/png;base64,")
+          print("VISUAL_REGIONS",json.dumps({
+              "status":accepted,
+              "dark":report["dark_visual_regions"],
+              "bright":report["bright_visual_regions"],
+              "preview_encoded_chars":len(data["annotated_preview"]),
+              "consent_gate":denied,
+              "medical_diagnosis":report["clinical_diagnosis"]},ensure_ascii=False))
+          print("SUCCESS: live nonclinical visual region explorer and consent verified")
+          PY
