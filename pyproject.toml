@@ -1,2 +1,13 @@
+[project]
+name = "fahes-eye-triage"
+version = "1.1.1"
+description = "FAHES non-diagnostic image quality and symptom triage API"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.115.12",
+    "python-multipart==0.0.20",
+    "pillow==10.4.0",
+]
+
 [tool.vercel]
 entrypoint = "app:app"
