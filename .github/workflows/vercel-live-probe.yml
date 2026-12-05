@@ -28,6 +28,9 @@ jobs:
               "https://fahes.vercel.app/api/health",
               "https://fahes-gz3c.vercel.app/",
               "https://fahes-gz3c.vercel.app/api/health",
+              "https://fahes-liart.vercel.app/",
+              "https://fahes-liart.vercel.app/api/health",
+              "https://fahes-liart.vercel.app/api/screen",
           ]
           for url in urls:
               print("PROBING:", url, flush=True)
@@ -43,6 +46,25 @@ jobs:
                   print(json.dumps({"status":exc.code,"location":exc.headers.get("Location"),"content_type":exc.headers.get("Content-Type"),"error_prefix":exc.read(200).decode("utf-8",errors="replace")[:160]},ensure_ascii=False),flush=True)
               except Exception as exc:
                   print("REQUEST_FAILED:",type(exc).__name__,str(exc)[:240], flush=True)
+          # Synthetic symptom-only smoke test: expected 200 + triage JSON.
+          python3 - <<'PY'
+          import json, urllib.error, urllib.parse, urllib.request
+          url="https://fahes-liart.vercel.app/api/screen"
+          data=urllib.parse.urlencode({
+              "symptoms":'["sudden_loss"]',
+              "image_type":"external",
+              "has_diabetes":"false",
+              "age":"42",
+          }).encode()
+          try:
+              req=urllib.request.Request(url,data=data,headers={"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},method="POST")
+              with urllib.request.urlopen(req,timeout=20) as resp:
+                  body=resp.read(1500).decode("utf-8",errors="replace")
+                  print("SYNTHETIC_POST", json.dumps({"status":resp.status,"body_prefix":body[:850]},ensure_ascii=False))
+          except urllib.error.HTTPError as exc:
+              print("SYNTHETIC_POST", json.dumps({"status":exc.code,"body_prefix":exc.read(800).decode("utf-8",errors="replace")},ensure_ascii=False))
+          except Exception as exc:
+              print("SYNTHETIC_POST_FAILURE",type(exc).__name__,str(exc)[:300])
           PY
 
   lean-runtime:
