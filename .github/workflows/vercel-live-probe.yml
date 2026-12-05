@@ -41,6 +41,8 @@ jobs:
           status,html=do("/")
           print(f"ROOT status={status} html_contains_fahes={'فاحص' in html}",flush=True)
           assert status==200 and 'فاحص' in html,"Arabic frontend must load"
+          assert "قد تظهر أولوية التوجيه نفسها لصور عيون مختلفة" in html, "New image/triage explanation must be deployed"
+          print("UI_EXPLANATION verified in production",flush=True)
           status,body=do("/api/screen",urllib.parse.urlencode({"image_type":"external","symptoms":'["sudden_loss"]',"has_diabetes":"false","age":"42"}).encode())
           print(f"TRIAGE status={status} body_prefix={body[:350]}",flush=True)
           assert status==200, "Synthetic symptom-only triage must return HTTP 200"
@@ -48,6 +50,9 @@ jobs:
           assert result["triage"]["priority"]=="urgent","Urgent symptom priority must be preserved"
           assert result["quality"] is None,"No photo was provided"
           assert result["triage"]["disease_probability"] is None,"No disease probability may be invented"
+          assert result["analysis_basis"]["triage_from"]=="self_reported_symptoms_and_history"
+          assert result["analysis_basis"]["medical_vision_model_used"] is False
+          print("ANALYSIS_BASIS verified in production",flush=True)
           print("SUCCESS: live production UI + health + synthetic triage verified",flush=True)
           PY
       - name: Upload synthetic PNG and verify Pillow quality pipeline
@@ -96,5 +101,7 @@ jobs:
           assert quality["anatomy_verified"] is False
           assert quality["source_width"]==w and quality["source_height"]==h
           assert data["triage"]["medical_diagnosis"] is None
+          assert data["analysis_basis"]["image_assessment"]=="technical_quality_only"
+          assert data["analysis_basis"]["disease_classification_available"] is False
           print("SUCCESS: production synthetic image upload + quality processing verified")
           PY
