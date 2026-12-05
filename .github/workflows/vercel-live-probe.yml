@@ -44,3 +44,34 @@ jobs:
               except Exception as exc:
                   print("REQUEST_FAILED:",type(exc).__name__,str(exc)[:240], flush=True)
           PY
+
+  lean-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install only Vercel production dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Import production entrypoint and verify routes
+        run: |
+          python - <<'PY'
+          import fastapi
+          import cv2
+          import numpy
+          import PIL
+          from app import app
+          import web_ui
+          print('FastAPI:', fastapi.__version__)
+          print('OpenCV:', cv2.__version__)
+          print('NumPy:', numpy.__version__)
+          print('Registered paths:', [r.path for r in app.routes])
+          assert app.openapi()['info']['title'].startswith('FAHES')
+          assert any(r.path == '/' for r in app.routes)
+          assert any(r.path == '/api/health' for r in app.routes)
+          assert any(r.path == '/api/screen' for r in app.routes)
+          assert 'lang="ar"' in web_ui.PAGE
+          print('Production entrypoint imports successfully with lean requirements.')
+          PY
