@@ -1,4 +1,4 @@
-streamlit==1.38.0
+# Vercel production dependencies: lightweight FastAPI + Pillow only.
+fastapi==0.115.12
+python-multipart==0.0.20
 pillow==10.4.0
-numpy==1.26.4
-opencv-python-headless==4.10.0.84
