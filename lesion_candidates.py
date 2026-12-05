@@ -30,7 +30,7 @@ KINDS = {
 
 def _component_candidates(
     mask: bytearray, width: int, height: int,
-    *, min_area: int, max_area: int, label: str,
+    *, min_area: int, max_area: int, label: str, accepted_mask: bytearray,
 ) -> list[dict]:
     """Find compact components and reject elongated lines/broad structures."""
     candidates: list[dict] = []
@@ -40,11 +40,13 @@ def _component_candidates(
         mask[offset] = 0
         todo = [offset]
         n = 0
+        members = []
         min_x = max_x = offset % width
         min_y = max_y = offset // width
         while todo:
             idx = todo.pop()
             n += 1
+            members.append(idx)
             x, y = idx % width, idx // width
             if x < min_x: min_x = x
             if x > max_x: max_x = x
@@ -66,6 +68,8 @@ def _component_candidates(
             continue
         if n / max(1, bw * bh) < 0.33:
             continue
+        for member in members:
+            accepted_mask[member] = 255
         # Do not present a probability: the heuristic is uncalibrated.
         candidates.append({
             "kind": label,
@@ -118,13 +122,13 @@ def analyze_visual_candidates(photo: Image.Image) -> tuple[dict, Image.Image, di
                 and red >= 125
             )
 
-    dark_display = bytearray(dark_mask)
-    bright_display = bytearray(bright_mask)
+    dark_display = bytearray(width * height)
+    bright_display = bytearray(width * height)
     # These are visual-region masks, NOT expert lesion segmentations.
     dark = _component_candidates(dark_mask, width, height,
-                                 min_area=3, max_area=240, label="dark")
+                                 min_area=3, max_area=240, label="dark", accepted_mask=dark_display)
     bright = _component_candidates(bright_mask, width, height,
-                                   min_area=4, max_area=500, label="bright")
+                                   min_area=4, max_area=500, label="bright", accepted_mask=bright_display)
     all_regions = sorted(dark + bright, key=lambda item: (-item["area_px"], item["kind"]))
     visible = all_regions[:MAX_CANDIDATES]
 
@@ -160,8 +164,8 @@ def analyze_visual_candidates(photo: Image.Image) -> tuple[dict, Image.Image, di
         ),
     }
     masks = {
-        "dark": Image.frombytes("L", (width, height), bytes(255 if v else 0 for v in dark_display)),
-        "bright": Image.frombytes("L", (width, height), bytes(255 if v else 0 for v in bright_display)),
+        "dark": Image.frombytes("L", (width, height), bytes(dark_display)),
+        "bright": Image.frombytes("L", (width, height), bytes(bright_display)),
     }
     return result, overlay, masks
 
