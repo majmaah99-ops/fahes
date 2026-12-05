@@ -50,3 +50,51 @@ jobs:
           assert result["triage"]["disease_probability"] is None,"No disease probability may be invented"
           print("SUCCESS: live production UI + health + synthetic triage verified",flush=True)
           PY
+      - name: Upload synthetic PNG and verify Pillow quality pipeline
+        env:
+          BASE_URL: https://fahes-liart.vercel.app
+        run: |
+          python3 - <<'PY'
+          import json, os, struct, urllib.error, urllib.request, zlib
+          def chunk(tag, payload):
+              return (struct.pack(">I",len(payload)) + tag + payload +
+                      struct.pack(">I", zlib.crc32(tag+payload)&0xffffffff))
+          w=h=400
+          raw=b"".join(
+              b"\x00"+b"".join(
+                  bytes((175,175,175)) if ((x//12+y//12)%2) else bytes((75,75,75))
+                  for x in range(w))
+              for y in range(h))
+          png=(b"\x89PNG\r\n\x1a\n"
+               +chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))
+               +chunk(b"IDAT",zlib.compress(raw))
+               +chunk(b"IEND",b""))
+          boundary="FAHESCIQUALITYBOUNDARY"
+          def field(name,value):
+              return (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").encode()
+          body=(field("image_type","external")+field("symptoms","[]")
+                +field("has_diabetes","false")
+                +f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"synthetic.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                +png+b"\r\n"+f"--{boundary}--\r\n".encode())
+          request=urllib.request.Request(
+              os.environ["BASE_URL"]+"/api/screen",data=body,
+              headers={"Content-Type":"multipart/form-data; boundary="+boundary,
+                       "Accept":"application/json","User-Agent":"FAHES-CI-upload/1.0"},method="POST")
+          try:
+              with urllib.request.urlopen(request,timeout=25) as resp:
+                  status=resp.status
+                  data=json.load(resp)
+          except urllib.error.HTTPError as exc:
+              print("UPLOAD_ERROR",exc.code,exc.read(1500).decode("utf-8",errors="replace"))
+              raise
+          quality=data.get("quality") or {}
+          print("UPLOAD",json.dumps({"http_status":status,"quality_rule":quality.get("quality_rule"),
+              "ok":quality.get("ok"),"image_dimensions":[quality.get("source_width"),quality.get("source_height")],
+              "triage_priority":data.get("triage",{}).get("priority")},ensure_ascii=False))
+          assert status==200
+          assert quality["quality_rule"]=="experimental_pillow_v2"
+          assert quality["anatomy_verified"] is False
+          assert quality["source_width"]==w and quality["source_height"]==h
+          assert data["triage"]["medical_diagnosis"] is None
+          print("SUCCESS: production synthetic image upload + quality processing verified")
+          PY
