@@ -94,6 +94,12 @@ async def screen(
     return {
         "triage": result,
         "quality": quality,
+        "analysis_basis": {
+            "triage_from": "self_reported_symptoms_and_history",
+            "image_assessment": "technical_quality_only" if quality is not None else "not_performed",
+            "disease_classification_available": False,
+            "medical_vision_model_used": False,
+        },
         "fhir": bundle,
         "notice": "نموذج بحثي غير تشخيصي؛ لا يقيس السكري أو قوة النظر ولا يفحص الشبكية.",
     }
