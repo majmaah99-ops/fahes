@@ -4,7 +4,7 @@ import json
 import unittest
 
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from app import app
 
@@ -60,6 +60,44 @@ class VercelFastAPITests(unittest.TestCase):
         self.assertIsNotNone(data["quality"])
         self.assertFalse(data["quality"]["anatomy_verified"])
         self.assertIsNone(data["triage"]["medical_diagnosis"])
+
+    def test_different_photos_same_symptoms_same_triage_but_different_quality(self):
+        """Technical image differences must never masquerade as disease detection."""
+        flat = Image.new("RGB", (400, 400), (125, 125, 125))
+        patterned = Image.new("RGB", (400, 400), (75, 75, 75))
+        brush = ImageDraw.Draw(patterned)
+        for x in range(0, 400, 12):
+            for y in range(0, 400, 12):
+                if (x // 12 + y // 12) % 2:
+                    brush.rectangle((x, y, x + 11, y + 11), fill=(175, 175, 175))
+        results = []
+        for photo in (flat, patterned):
+            output = io.BytesIO()
+            photo.save(output, format="PNG")
+            response = client.post(
+                "/api/screen",
+                data={"image_type": "external", "symptoms": "[]", "has_diabetes": "false"},
+                files={"file": ("test.png", output.getvalue(), "image/png")},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            results.append(response.json())
+        self.assertEqual(results[0]["triage"]["priority"], results[1]["triage"]["priority"])
+        self.assertEqual(results[0]["triage"]["priority"], "informational")
+        self.assertNotEqual(results[0]["quality"]["sharpness"], results[1]["quality"]["sharpness"])
+        self.assertFalse(results[0]["quality"]["ok"])
+        self.assertTrue(results[1]["quality"]["ok"])
+        for data in results:
+            self.assertEqual(data["analysis_basis"]["triage_from"], "self_reported_symptoms_and_history")
+            self.assertEqual(data["analysis_basis"]["image_assessment"], "technical_quality_only")
+            self.assertFalse(data["analysis_basis"]["disease_classification_available"])
+            self.assertIsNone(data["triage"]["medical_diagnosis"])
+
+    def test_ui_explains_equal_triage_results_and_resets_stale_output(self):
+        markup = client.get("/").text
+        self.assertIn("قد تظهر أولوية التوجيه نفسها لصور عيون مختلفة", markup)
+        self.assertIn("function invalidateResult()", markup)
+        self.assertIn('$("age").addEventListener("input",invalidateResult)', markup)
+        self.assertIn("نتيجة الصورة: جودة تقنية فقط", markup)
 
     def test_invalid_image_type_rejected(self):
         response = client.post("/api/screen", data={"image_type": "unrecognized"})
