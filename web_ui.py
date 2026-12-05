@@ -92,6 +92,13 @@ PAGE = r'''<!doctype html>
   .research-output h3{font-size:18px;margin:0 0 8px}
   .research-output p{margin:5px 0;font-size:14px}
   .research-error{color:#9c3034;background:#fff0f0;border:1px solid #efb3b3;padding:12px;border-radius:11px;font-size:14px;margin-top:10px}
+  .visual-panel{margin:18px 0 35px;padding:24px}
+  .visual-legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+  .visual-legend span{padding:5px 10px;border-radius:50px;font-size:12px;font-weight:650;border:1px solid #e0e9ed}
+  .visual-legend .dark{background:#d3faff;color:#07596c}
+  .visual-legend .bright{background:#fff5c5;color:#806107}
+  .visual-preview{display:block;width:100%;max-width:620px;max-height:610px;object-fit:contain;margin:12px auto;border:1px solid #d6e1e6;border-radius:13px;background:#112e3c}
+  .visual-feedback{margin:12px 0;padding:12px;border-radius:12px;border:1px solid #e8b4ad;background:#fff0ef;color:#90312b;font-size:13px}
   .quality-stats li{margin:5px 0}
   details.faq{border:1px solid #d4e5eb;border-radius:12px;padding:10px 14px;margin:16px 0;background:#f9fcfd}
   details.faq summary{cursor:pointer;font-weight:800}
@@ -197,10 +204,27 @@ PAGE = r'''<!doctype html>
    <p id="research-privacy"></p>
   </div>
  </section>
+ <section class="card visual-panel" id="visual-panel" aria-labelledby="visual-title">
+  <h2 id="visual-title">٤ — استكشاف مناطق بصرية مرشحة في صورة الشبكية</h2>
+  <p class="subtitle">تحديد تجريبي مستقل لمواضع ذات تباين داكن أو فاتح. هذه <strong>قواعد معالجة صور غير مدرّبة</strong> وليست نموذج ذكاء اصطناعي لكشف الآفات أو أداة لتشخيص الأمراض.</p>
+  <p class="hint">تُرسم دوائر <strong>سماوية</strong> حول بعض البقع الداكنة الصغيرة، ودوائر <strong>صفراء</strong> حول بعض المناطق الفاتحة. قد تشمل أوعية طبيعية أو انعكاسات وقد تفوّت آفات حقيقية. عدد الدوائر ليس درجة خطورة.</p>
+  <p class="hint">تُعالَج الصورة على خادم فاحص ولا تُرسل إلى خدمة النموذج الخارجي عند استخدام هذا القسم. لا تستخدم النتائج لتطمين مريض أو اتخاذ قرار طبي.</p>
+  <label class="research-label"><input type="checkbox" id="visual-ack">أفهم أن الدوائر تمثل مناطق شكلية مرشحة فقط وليست آفات مثبتة، وأن هذه تجربة بحثية لا تصلح للتشخيص أو استبعاد المرض.</label>
+  <button class="research-run" id="visual-run" type="button">عرض المناطق المرشحة على صورة الشبكية</button>
+  <div id="visual-feedback" class="visual-feedback hidden" role="alert" aria-live="polite"></div>
+  <div id="visual-result" class="research-output hidden" aria-live="polite">
+   <h3>خريطة استكشاف المناطق البصرية — غير تشخيصية</h3>
+   <div class="visual-legend"><span class="dark">● سماوي: بقع داكنة الشكل</span><span class="bright">● أصفر: بقع فاتحة الشكل</span></div>
+   <p id="visual-counts"></p>
+   <img id="visual-image" alt="صورة قاع العين مع دوائر لمناطق التباين التجريبية، لا تُشير إلى تشخيص" class="visual-preview">
+   <p id="visual-warning"></p>
+   <button class="btn" type="button" id="visual-download">حفظ صورة المناطق التجريبية</button>
+  </div>
+ </section>
  <section class="result hidden" id="result" aria-live="polite">
  <div class="card">
   <div class="result-header">
-   <h2><span class="step">٤</span> نتيجة فرز الأعراض</h2>
+   <h2><span class="step">٥</span> نتيجة فرز الأعراض</h2>
    <div class="actions">
     <button class="btn dark" type="button" id="print">طباعة / حفظ PDF</button>
     <button class="btn" type="button" id="download-md">تنزيل التقرير</button>
@@ -242,6 +266,10 @@ function invalidateResult(){
  $("research-feedback").classList.add("hidden");
  $("research-synthetic").checked=false;
  $("research-transfer").checked=false;
+ $("visual-ack").checked=false;
+ $("visual-result").classList.add("hidden");
+ $("visual-feedback").classList.add("hidden");
+ $("visual-image").removeAttribute("src");
 }
 function showPreview(file){
  invalidateResult();
@@ -381,6 +409,38 @@ $("research-run").addEventListener("click",async()=>{
   feedbackBox.textContent=error.message||"تعذر الاتصال بالنموذج البحثي؛ لم يتم إنشاء تصنيف.";
   feedbackBox.classList.remove("hidden");
  }finally{btn.disabled=false;btn.textContent="تجربة نموذج الشبكية البحثي";}
+});
+let visualOverlayUrl=null;
+$("visual-run").addEventListener("click",async()=>{
+ const fb=$("visual-feedback"),output=$("visual-result"),btn=$("visual-run");
+ fb.classList.add("hidden");output.classList.add("hidden");visualOverlayUrl=null;
+ if(document.querySelector('input[name="image_type"]:checked').value!=="fundus"){
+  fb.textContent="يجب اختيار صورة قاع العين، وليس صورة مقدمة العين.";fb.classList.remove("hidden");return;
+ }
+ if(!currentFile){fb.textContent="ارفع صورة قاع عين تجريبية أولًا.";fb.classList.remove("hidden");return;}
+ if(!$("visual-ack").checked){fb.textContent="يلزم الإقرار بأن هذه خريطة تباين تجريبية غير تشخيصية.";fb.classList.remove("hidden");return;}
+ btn.disabled=true;btn.textContent="جارٍ استكشاف التباين البصري…";
+ try{
+  const file=await prepareForUpload(currentFile);
+  const form=new FormData();form.append("image_type","fundus");
+  form.append("research_acknowledgement","true");form.append("file",file,file.name);
+  const response=await fetch("/api/research/visual-candidates",{method:"POST",body:form,headers:{"Accept":"application/json"}});
+  let body;
+  try{body=await response.json();}catch(e){throw Error("تعذر قراءة بيانات خريطة التباين.");}
+  if(!response.ok){throw Error(typeof body.detail==="string"?body.detail:"تعذر استكشاف المناطق المرشحة.");}
+  const v=body.visual_analysis;
+  $("visual-counts").textContent="المناطق الداكنة المرشحة: "+v.dark_visual_regions+" | الفاتحة المرشحة: "+v.bright_visual_regions+" | المعروضة: "+v.displayed_visual_regions+". هذه ليست آفات مؤكدة.";
+  $("visual-warning").textContent=body.disclaimer;
+  visualOverlayUrl=body.annotated_preview;
+  $("visual-image").src=visualOverlayUrl;
+  output.classList.remove("hidden");
+ }catch(e){fb.textContent=e.message||"لم تكتمل التجربة.";fb.classList.remove("hidden");}
+ finally{btn.disabled=false;btn.textContent="عرض المناطق المرشحة على صورة الشبكية";}
+});
+$("visual-download").addEventListener("click",()=>{
+ if(!visualOverlayUrl)return;
+ const a=document.createElement("a");a.href=visualOverlayUrl;a.download="fahes_visual_candidates_NOT_DIAGNOSTIC.png";
+ document.body.appendChild(a);a.click();a.remove();
 });
 function render(data){
  const t=data.triage,q=data.quality;
