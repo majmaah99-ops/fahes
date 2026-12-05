@@ -78,6 +78,14 @@ PAGE = r'''<!doctype html>
   .detail{background:#f8fbfc;border:1px solid #e2ebee;padding:15px;border-radius:12px}
   .detail b{display:block;font-size:14px;margin-bottom:6px}
   .detail p{margin:0;color:#4e697b;font-size:13px}
+  .separation{border-right:4px solid #16778f;border-radius:10px;background:#eff7fa;padding:12px 15px;margin:0 0 17px;font-size:14px}
+  .separation strong{color:#135269}
+  .separation p{margin:4px 0 0}
+  .quality-stats{padding:0;margin:7px 0 0;list-style:none;font-variant-numeric:tabular-nums}
+  .quality-stats li{margin:5px 0}
+  details.faq{border:1px solid #d4e5eb;border-radius:12px;padding:10px 14px;margin:16px 0;background:#f9fcfd}
+  details.faq summary{cursor:pointer;font-weight:800}
+  details.faq p{font-size:13px;color:#4e6577;margin:8px 0 0}
   .tags{margin-top:8px;padding:0 18px}
   .tags li{margin-bottom:5px}
   .footer{padding:30px 10px;color:#758696;text-align:center;font-size:12px}
@@ -169,11 +177,16 @@ PAGE = r'''<!doctype html>
     <button class="btn" type="button" id="download-fhir">تنزيل FHIR JSON</button>
    </div>
   </div>
+  <div class="separation">
+   <strong>مهم: هذه النتيجة من استبيان الأعراض، وليست من تحليل أمراض العين في الصورة.</strong>
+   <p>قد تظهر أولوية التوجيه نفسها لصور عيون مختلفة عند تقديم إجابات متطابقة. لا يوجد في هذه النسخة نموذج يقرر «سليم» أو «غير سليم».</p>
+  </div>
   <div id="risk" class="risk"><h3 id="risk-title"></h3><p id="risk-action"></p></div>
   <div class="detail-grid">
-   <div class="detail"><b>جودة الصورة التقنية</b><p id="quality-text"></p></div>
+   <div class="detail"><b>نتيجة الصورة: جودة تقنية فقط — لا يوجد تشخيص</b><p id="quality-text"></p><ul class="quality-stats" id="quality-stats"></ul></div>
    <div class="detail"><b>المعلومات المُبلّغ عنها</b><ul class="tags" id="reasons"></ul></div>
   </div>
+  <details class="faq"><summary>لماذا لم تختلف نتيجة العين السليمة وغير السليمة؟</summary><p>يعتمد التوجيه على الأعراض والتاريخ المُبلَّغ عنهما. تتغير مؤشرات جودة الصورة وفق الإضاءة والتركيز والدقة، لكنها لا تكشف سلامة العين أو اعتلال الشبكية أو السكري. يحتاج الكشف الطبي إلى نموذج متخصص متحقق منه وبيانات تصوير مناسبة ومراجعة سريرية.</p></details>
   <p class="hint" id="eye-note"></p>
   <p class="hint"><strong>إخلاء مسؤولية:</strong> النتيجة توجيه عام مبني على الإجابات، وليست إثباتًا لسلامة العين أو تقرير إحالة صادرًا عن منشأة صحية.</p>
  </div></section>
@@ -192,12 +205,16 @@ function stopCamera(){
  $("camera-video").srcObject=null;$("camera-video").classList.add("hidden");
  $("camera-actions").classList.add("hidden");
 }
+function invalidateResult(){
+ last=null;
+ $("result").classList.add("hidden");
+}
 function showPreview(file){
+ invalidateResult();
  if(previewURL)URL.revokeObjectURL(previewURL);
  currentFile=file;previewURL=URL.createObjectURL(file);
  $("preview-img").src=previewURL;$("preview-img").classList.remove("hidden");
  $("preview-empty").classList.add("hidden");$("photo-clear").classList.remove("hidden");
- $("result").classList.add("hidden");
 }
 // Vercel Functions reject request bodies above 4.5 MB. Resize oversized
 // images in the browser without sending the original or storing it remotely.
@@ -261,8 +278,11 @@ $("photo-clear").addEventListener("click",()=>{
  if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;
  $("preview-img").removeAttribute("src");$("preview-img").classList.add("hidden");
  $("preview-empty").classList.remove("hidden");$("photo-clear").classList.add("hidden");
- $("result").classList.add("hidden");
+ invalidateResult();
 });
+document.querySelectorAll('#symptoms input, input[name="image_type"]').forEach(el=>el.addEventListener("change",invalidateResult));
+$("diabetes").addEventListener("change",invalidateResult);
+$("age").addEventListener("input",invalidateResult);
 document.querySelectorAll('input[name="image_type"]').forEach(el=>el.addEventListener("change",()=>{
  $("type-hint").textContent=document.querySelector('input[name="image_type"]:checked').value==="external"?
  "كاميرا الهاتف العادية لا تُظهر الشبكية. يرجى تصوير مقدمة العين بإضاءة طبيعية.":
@@ -298,11 +318,20 @@ function render(data){
  const t=data.triage,q=data.quality;
  $("risk").className="risk "+t.priority;
  $("risk-title").textContent=t.title;$("risk-action").textContent=t.action;
+ $("quality-stats").replaceChildren();
  if(q){
-  $("quality-text").textContent=(q.ok?"استوفت عتبات الجودة التقنية التجريبية":"تحتاج إعادة تصوير")+
-   " | إضاءة: "+q.brightness+"/255 | مؤشر حدة: "+q.sharpness+
-   (q.warnings.length?" | "+q.warnings.join("؛ "):"")+" — لا يثبت ذلك صحة العين.";
- }else $("quality-text").textContent="لم تُرفع صورة، ولم تُقَس جودتها. لا يؤثر ذلك على تنبيهات الأعراض العاجلة.";
+  $("quality-text").textContent=(q.ok?"استوفت العتبات التقنية التجريبية":"تحتاج إعادة التصوير")+
+   "؛ هذه النتيجة لا تتنبأ بصحة العين أو مرضها.";
+  const stats=[
+   "متوسط السطوع التقريبي: "+q.brightness+" / 255",
+   "مؤشر وضوح التفاصيل: "+q.sharpness,
+   "الأبعاد: "+q.source_width+" × "+q.source_height+" بكسل",
+   "نسبة الإضاءة العالية: "+Math.round(q.highlight_fraction*1000)/10+"%"
+  ];
+  if(q.warnings.length)stats.push(...q.warnings);
+  const items=$("quality-stats");
+  stats.forEach(text=>{const li=document.createElement("li");li.textContent=text;items.appendChild(li);});
+ }else $("quality-text").textContent="لم تُرفع صورة. لا توجد نتيجة جودة، ولا يغيّر ذلك أولوية الأعراض.";
  const ul=$("reasons");ul.replaceChildren();
  t.reasons.forEach(reason=>{const li=document.createElement("li");li.textContent=reason;ul.appendChild(li);});
  $("eye-note").textContent=t.image_note;
@@ -315,10 +344,13 @@ function download(text,name,type){
 $("download-fhir").addEventListener("click",()=>{if(last)download(JSON.stringify(last.fhir,null,2),"fahes_fhir.json","application/fhir+json;charset=utf-8");});
 $("download-md").addEventListener("click",()=>{
  if(!last)return;const t=last.triage,q=last.quality;
- const parts=["# تقرير فاحص التجريبي","","**غير تشخيصي** — لا يحدد قوة النظر أو السكري أو اعتلال الشبكية.",
- "## أولوية التوجيه",t.title,"",t.action,"","## المعلومات المُبلّغ عنها",...t.reasons.map(r=>"- "+r),
- "","## جودة الصورة التقنية",q?(q.ok?"اجتازت عتبات الجودة التجريبية":"تحتاج إعادة تصوير"):"لا توجد صورة مرفوعة",
- "","## حدود الفحص",t.image_note];
+ const parts=["# تقرير فاحص التجريبي","","**غير تشخيصي:** التوجيه يعتمد على الأعراض فقط؛ لم يُنفّذ كشف أمراض من الصورة.",
+ "## أولوية التوجيه وفق الاستبيان",t.title,"",t.action,"","## المعلومات المُبلّغ عنها",...t.reasons.map(r=>"- "+r),
+ "","## جودة الصورة التقنية (غير تشخيصية)",q?(q.ok?"اجتازت عتبات الجودة التجريبية":"تحتاج إعادة تصوير"):"لا توجد صورة مرفوعة",
+ ...(q?["- السطوع: "+q.brightness+"/255","- مؤشر الحدة: "+q.sharpness,
+ "- الأبعاد: "+q.source_width+" × "+q.source_height,
+ ...q.warnings.map(w=>"- ملاحظة: "+w)]:[]),
+ "","## حدود الفحص","لا توجد نتيجة «سليم/غير سليم» للصورة؛ قد تتساوى أولوية التوجيه بين صور مختلفة إذا كانت إجابات الاستبيان نفسها.",t.image_note];
  download(parts.join("\n"),"fahes_report.md","text/markdown;charset=utf-8");
 });
 $("print").addEventListener("click",()=>{if(last)window.print();});
