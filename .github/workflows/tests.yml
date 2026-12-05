@@ -20,7 +20,7 @@ jobs:
       - name: Install all test dependencies
         run: python -m pip install -r requirements-streamlit.txt
       - name: Validate Python syntax
-        run: python -m compileall -q app.py web_ui.py streamlit_app.py triage.py eye_quality.py triage_export.py eye_quality_pillow.py fusion.py fhir_export.py
+        run: python -m compileall -q app.py web_ui.py streamlit_app.py triage.py eye_quality.py triage_export.py eye_quality_pillow.py lesion_candidates.py tools/evaluate_lesion_masks.py fusion.py fhir_export.py
       - name: Validate browser JavaScript syntax
         run: |
           python - <<'PY'
