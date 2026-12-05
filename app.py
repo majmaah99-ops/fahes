@@ -11,8 +11,17 @@ from io import BytesIO
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
 from eye_quality_pillow import assess_photo_quality_image
+from retina_research import (
+    GRADE_DESCRIPTIONS,
+    MAX_TEST_IMAGE_BYTES,
+    MODEL_SOURCE,
+    PROVIDER_NAME,
+    ResearchInferenceError,
+    run_research_grader,
+)
 from triage import triage
 from triage_export import build_triage_bundle
 from web_ui import PAGE
@@ -103,3 +112,77 @@ async def screen(
         "fhir": bundle,
         "notice": "نموذج بحثي غير تشخيصي؛ لا يقيس السكري أو قوة النظر ولا يفحص الشبكية.",
     }
+
+
+@app.get("/api/research/model-info")
+def experimental_model_info():
+    return {
+        "model": PROVIDER_NAME,
+        "source": MODEL_SOURCE,
+        "available_modes": ["fundus_synthetic_images_only"],
+        "remote_service_health_checked": False,
+        "requires_explicit_external_transfer_consent": True,
+        "grades": list(GRADE_DESCRIPTIONS),
+        "not_approved_for_clinical_screening": True,
+        "clinical_performance_warning": "حساسية الحالات المحالة على Messidor-2 في التقرير البحثي: 32.8%.",
+    }
+
+
+@app.post("/api/research/fundus")
+async def experimental_fundus_inference(
+    image_type: str = Form("fundus"),
+    synthetic_test_only: bool = Form(False),
+    external_transfer_consent: bool = Form(False),
+    file: UploadFile | None = File(None),
+):
+    """Research-only fundus grading; never incorporated into medical triage.
+
+    This public third-party benchmark must not receive real patient images.
+    A client must actively acknowledge BOTH the synthetic-only restriction and
+    transfer to the external research provider for EACH request.
+    """
+    if image_type != "fundus":
+        raise HTTPException(
+            status_code=422,
+            detail="هذا النموذج البحثي مخصص لصور قاع العين فقط؛ لا يحلل ظاهر العين بكاميرا الجوال.",
+        )
+    if not synthetic_test_only or not external_transfer_consent:
+        raise HTTPException(
+            status_code=403,
+            detail="يلزم تأكيد أن الصورة اصطناعية أو تجريبية بلا معلومات شخصية، والموافقة على إرسالها إلى مزود بحث خارجي.",
+        )
+    if file is None:
+        raise HTTPException(status_code=422, detail="أرفق صورة اختبار لقاع العين.")
+    try:
+        if file.content_type not in {"image/jpeg", "image/png"}:
+            raise HTTPException(status_code=422, detail="يرجى استخدام صورة اختبار JPG أو PNG.")
+        raw = await file.read(MAX_TEST_IMAGE_BYTES + 1)
+        if len(raw) > MAX_TEST_IMAGE_BYTES:
+            raise HTTPException(status_code=422, detail="يجب ألا يتجاوز حجم صورة الاختبار 3 ميجابايت.")
+        try:
+            image = _decode_image(raw)
+            if min(image.size) < 320:
+                raise ValueError("دقة صورة قاع العين منخفضة.")
+            photo_quality = assess_photo_quality_image(image, "fundus")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not photo_quality["ok"]:
+            raise HTTPException(
+                status_code=422,
+                detail="تعذّر التقييم البحثي بسبب جودة الصورة: " + "؛ ".join(photo_quality["warnings"]),
+            )
+        try:
+            result = await run_in_threadpool(run_research_grader, raw, file.content_type)
+        except (ResearchInferenceError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=str(exc),
+            ) from exc
+        return {
+            "research_model": result,
+            "technical_image_quality": photo_quality,
+            "independent_symptom_triage": True,
+            "note": "هذه نتيجة بحثية على صورة اختبار، وليست كشفًا معتمدًا أو تشخيصًا للسكري.",
+        }
+    finally:
+        await file.close()
