@@ -120,3 +120,45 @@ jobs:
           except Exception as e:
               print("RESEARCH_PROVIDER_UNAVAILABLE",type(e).__name__,str(e)[:180],flush=True)
           PY
+
+      - name: Probe public model with a synthetic circle pattern only
+        run: |
+          python3 - <<'PY'
+          import json, math, struct, time, urllib.error, urllib.request, zlib
+          def chunk(k,v): return struct.pack(">I",len(v))+k+v+struct.pack(">I",zlib.crc32(k+v)&0xffffffff)
+          w=h=400
+          lines=[]
+          for y in range(h):
+              row=bytearray([0])
+              for x in range(w):
+                  dist=math.hypot(x-200,y-200)
+                  if dist<178:
+                      disc=max(0,1-math.hypot(x-275,y-193)/36)
+                      r=int(170+65*disc-0.12*dist)
+                      g=int(83+60*disc-0.06*dist)
+                      b=int(38+40*disc-0.03*dist)
+                      if y%23==0 and 100<x<300: r=min(255,r+12)
+                      row.extend([max(0,min(r,255)),max(0,min(g,255)),max(0,min(b,255))])
+                  else:row.extend([0,0,0])
+              lines.append(bytes(row))
+          payload=(b"\x89PNG\r\n\x1a\n"+
+              chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+
+              chunk(b"IDAT",zlib.compress(b"".join(lines)))+chunk(b"IEND",b""))
+          boundary="FAHES_RESEARCH_TEST_ONLY"
+          body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"artificial.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                +payload+f"\r\n--{boundary}--\r\n".encode())
+          req=urllib.request.Request(
+              "https://aptos-2019-diabetic-retinopathy.onrender.com/predict",
+              data=body,headers={"Content-Type":"multipart/form-data; boundary="+boundary,"Accept":"application/json","User-Agent":"FAHES-research-test-only/1.0"},method="POST")
+          started=time.monotonic()
+          try:
+              with urllib.request.urlopen(req,timeout=55) as res:
+                  data=json.loads(res.read(16000))
+                  print("RESEARCH_PREDICT",json.dumps({"status":res.status,"latency_seconds":round(time.monotonic()-started,2),
+                    "grade_type":type(data.get("grade")).__name__,"referable_type":type(data.get("referable")).__name__,
+                    "has_disclaimer":bool(data.get("disclaimer"))},ensure_ascii=False),flush=True)
+          except urllib.error.HTTPError as e:
+              print("RESEARCH_PREDICT_ERROR",e.code,e.read(450).decode("utf-8",errors="replace"),flush=True)
+          except Exception as e:
+              print("RESEARCH_PREDICT_UNAVAILABLE",type(e).__name__,str(e)[:220],flush=True)
+          PY
