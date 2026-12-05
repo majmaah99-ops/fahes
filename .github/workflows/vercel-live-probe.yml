@@ -46,6 +46,7 @@ jobs:
                   print(json.dumps({"status":exc.code,"location":exc.headers.get("Location"),"content_type":exc.headers.get("Content-Type"),"error_prefix":exc.read(200).decode("utf-8",errors="replace")[:160]},ensure_ascii=False),flush=True)
               except Exception as exc:
                   print("REQUEST_FAILED:",type(exc).__name__,str(exc)[:240], flush=True)
+          PY
           # Synthetic symptom-only smoke test: expected 200 + triage JSON.
           python3 - <<'PY'
           import json, urllib.error, urllib.parse, urllib.request
