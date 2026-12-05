@@ -8,12 +8,11 @@ from __future__ import annotations
 import json
 from io import BytesIO
 
-import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from eye_quality import assess_photo_quality
+from eye_quality_pillow import assess_photo_quality_image
 from triage import triage
 from triage_export import build_triage_bundle
 from web_ui import PAGE
@@ -39,7 +38,7 @@ def health():
     return {"status": "ok", "service": "fahes", "diagnostic_model": False}
 
 
-def _decode_image(raw: bytes) -> np.ndarray:
+def _decode_image(raw: bytes) -> Image.Image:
     if len(raw) > MAX_IMAGE_BYTES:
         raise ValueError("حجم الصورة يتجاوز 4 ميجابايت. يُرجى ضغطها أو تصغيرها.")
     if not raw:
@@ -51,7 +50,7 @@ def _decode_image(raw: bytes) -> np.ndarray:
             if source.width * source.height > MAX_PIXELS:
                 raise ValueError("أبعاد الصورة كبيرة جدًا (الحد الأقصى 24 مليون بكسل).")
             img = ImageOps.exif_transpose(source).convert("RGB")
-            return np.asarray(img)
+            return img
     except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
         raise ValueError("تعذّر قراءة الصورة؛ تأكد من أنها صورة سليمة.") from exc
 
@@ -77,8 +76,8 @@ async def screen(
             raise ValueError("العمر يجب أن يكون بين 1 و120 سنة.")
         if file is not None:
             raw = await file.read(MAX_IMAGE_BYTES + 1)
-            array = _decode_image(raw)
-            quality = assess_photo_quality(array, image_type)
+            img = _decode_image(raw)
+            quality = assess_photo_quality_image(img, image_type)
         else:
             quality = None
         result = triage(
