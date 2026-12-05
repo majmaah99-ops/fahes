@@ -14,6 +14,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from eye_quality_pillow import assess_photo_quality_image
+from lesion_candidates import analyze_visual_candidates, preview_as_data_url
 from retina_research import (
     GRADE_DESCRIPTIONS,
     MAX_TEST_IMAGE_BYTES,
@@ -32,7 +33,7 @@ SUPPORTED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 app = FastAPI(
     title="FAHES - Non-Diagnostic Eye Photo Triage",
-    version="1.1.0",
+    version="1.2.0",
     description="Experimental technical photo check and symptom-based advice, not a medical device.",
 )
 
@@ -183,6 +184,59 @@ async def experimental_fundus_inference(
             "technical_image_quality": photo_quality,
             "independent_symptom_triage": True,
             "note": "هذه نتيجة بحثية على صورة اختبار، وليست كشفًا معتمدًا أو تشخيصًا للسكري.",
+        }
+    finally:
+        await file.close()
+
+
+@app.post("/api/research/visual-candidates")
+async def visual_candidate_explorer(
+    image_type: str = Form("fundus"),
+    research_acknowledgement: bool = Form(False),
+    file: UploadFile | None = File(None),
+):
+    """On-server, rule-based visual region highlighting; NOT lesion detection.
+
+    No external AI vendor is called by this route. The image is processed
+    transiently in memory. Results are explicitly NOT a medical test.
+    """
+    if image_type != "fundus":
+        raise HTTPException(
+            status_code=422,
+            detail="يستقبل هذا المسار صور قاع العين فقط؛ صورة مقدمة العين ليست صورة للشبكية.",
+        )
+    if not research_acknowledgement:
+        raise HTTPException(
+            status_code=403,
+            detail="يلزم تأكيد أن هذه تجربة بصرية بحثية لا تُستخدم للتشخيص أو لاستبعاد أي مرض.",
+        )
+    if file is None:
+        raise HTTPException(status_code=422, detail="يرجى رفع صورة قاع عين تجريبية.")
+    try:
+        if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise HTTPException(status_code=422, detail="يرجى استخدام JPG أو PNG أو WebP.")
+        data = await file.read(MAX_IMAGE_BYTES + 1)
+        try:
+            photo = _decode_image(data)
+            quality = assess_photo_quality_image(photo, "fundus")
+            if not quality["ok"]:
+                raise HTTPException(
+                    status_code=422,
+                    detail="جودة الصورة لا تستوفي العتبات التجريبية: " + "؛ ".join(quality["warnings"]),
+                )
+            region_report, annotated, _ = await run_in_threadpool(analyze_visual_candidates, photo)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {
+            "visual_analysis": region_report,
+            "annotated_preview": preview_as_data_url(annotated),
+            "technical_quality": quality,
+            "trained_lesion_model_available": False,
+            "disclaimer": (
+                "المناطق المعروضة ليست آفات مشخصة. العلامات قد تكون أوعية طبيعية "
+                "أو انعكاسات أو أخطاء تصوير، وقد لا تُظهر علامات مرض حقيقي. "
+                "لا يمكن تشخيص السكري أو استبعاد اعتلال الشبكية من هذه النتيجة."
+            ),
         }
     finally:
         await file.close()
