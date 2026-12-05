@@ -105,3 +105,18 @@ jobs:
           assert data["analysis_basis"]["disease_classification_available"] is False
           print("SUCCESS: production synthetic image upload + quality processing verified")
           PY
+
+      - name: Check external benchmark availability without uploading any image
+        run: |
+          python3 - <<'PY'
+          import json, urllib.error, urllib.request
+          url="https://aptos-2019-diabetic-retinopathy.onrender.com/health"
+          req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"FAHES-research-availability/1.0"})
+          try:
+              with urllib.request.urlopen(req,timeout=50) as res:
+                  body=res.read(600).decode("utf-8",errors="replace")
+                  print("RESEARCH_PROVIDER_HEALTH",json.dumps({
+                      "status":res.status,"body_prefix":body[:300]},ensure_ascii=False),flush=True)
+          except Exception as e:
+              print("RESEARCH_PROVIDER_UNAVAILABLE",type(e).__name__,str(e)[:180],flush=True)
+          PY
