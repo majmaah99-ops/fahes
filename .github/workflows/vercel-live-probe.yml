@@ -22,7 +22,7 @@ jobs:
               req=urllib.request.Request(base+path, data=data, headers=headers, method="POST" if data is not None else "GET")
               try:
                   with urllib.request.urlopen(req,timeout=20) as res:
-                      body=res.read(16000).decode("utf-8",errors="replace")
+                      body=res.read(80000).decode("utf-8",errors="replace")
                       return res.status, body
               except urllib.error.HTTPError as e:
                   return e.code,e.read(1600).decode("utf-8",errors="replace")
