@@ -162,3 +162,54 @@ jobs:
           except Exception as e:
               print("RESEARCH_PREDICT_UNAVAILABLE",type(e).__name__,str(e)[:220],flush=True)
           PY
+
+      - name: Exercise live research route with synthetic input and explicit consent
+        run: |
+          python3 - <<'PY'
+          import json, math, struct, urllib.error, urllib.request, zlib
+          base="https://fahes-liart.vercel.app"
+          with urllib.request.urlopen(base+"/api/research/model-info",timeout=20) as r:
+              info=json.load(r)
+              print("FAHES_RESEARCH_INFO",json.dumps({"status":r.status,"model":info.get("model"),"clinical":info.get("not_approved_for_clinical_screening")}))
+              assert r.status==200 and info["not_approved_for_clinical_screening"] is True
+          def ck(tag,payload):
+              return struct.pack(">I",len(payload))+tag+payload+struct.pack(">I",zlib.crc32(tag+payload)&0xffffffff)
+          w=h=400
+          scan=[]
+          for y in range(h):
+              row=bytearray([0])
+              for x in range(w):
+                  d=math.hypot(x-200,y-200)
+                  if d<178:
+                      disc=max(0.0,1-math.hypot(x-275,y-193)/36)
+                      row.extend([int(max(0,min(255,170+65*disc-0.12*d))),int(max(0,min(255,83+60*disc-0.06*d))),int(max(0,min(255,38+40*disc-0.03*d)))])
+                  else:row.extend([0,0,0])
+              scan.append(bytes(row))
+          png=b"\x89PNG\r\n\x1a\n"+ck(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+ck(b"IDAT",zlib.compress(b"".join(scan)))+ck(b"IEND",b"")
+          boundary="FAHES_RESEARCH_INTEGRATION_TEST"
+          def field(n,v):
+              return f"--{boundary}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n".encode()
+          def post(consent):
+              body=(field("image_type","fundus")+field("synthetic_test_only","true")
+                  +field("external_transfer_consent","true" if consent else "false")
+                  +f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"artificial.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
+                  +png+f"\r\n--{boundary}--\r\n".encode())
+              req=urllib.request.Request(base+"/api/research/fundus",data=body,method="POST",headers={"Content-Type":"multipart/form-data; boundary="+boundary,"Accept":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=65) as resp: return resp.status,json.load(resp)
+              except urllib.error.HTTPError as exc:
+                  return exc.code,json.loads(exc.read(2000))
+          denied,data=post(False)
+          print("FAHES_RESEARCH_NO_CONSENT",denied)
+          assert denied==403
+          code,data=post(True)
+          print("FAHES_RESEARCH_CONSENT",code,json.dumps({
+              "grade":data.get("research_model",{}).get("research_grade"),
+              "quality_ok":data.get("technical_image_quality",{}).get("ok"),
+              "error":str(data.get("detail",""))[:220]},ensure_ascii=False))
+          assert code==200, "Experimental model route must actually run"
+          assert data["research_model"]["research_grade"] in (0,1,2,3,4)
+          assert data["research_model"]["clinical_diagnosis"] is None
+          assert data["technical_image_quality"]["anatomy_verified"] is False
+          print("SUCCESS: research model on synthetic test image and consent gate")
+          PY
