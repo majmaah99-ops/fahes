@@ -1,4 +1,6 @@
-# Optional dependencies for the original Streamlit interface and local tests.
+# Streamlit/legacy technical image analysis and CI test dependencies.
 -r requirements.txt
 streamlit==1.38.0
+numpy==1.26.4
+opencv-python-headless==4.10.0.84
 httpx==0.28.1
